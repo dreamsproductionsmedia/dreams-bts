@@ -1,0 +1,6 @@
+config.env
+service_account.json
+state.db
+work/
+__pycache__/
+venv/

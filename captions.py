@@ -1,0 +1,140 @@
+"""Claude API: wählt die besten Shots aus und schreibt Hook, Caption und Hashtags."""
+import base64
+import json
+import logging
+
+import config
+
+log = logging.getLogger(__name__)
+
+SYSTEM = """Du bist Social-Media-Editor bei Dreams Production, einer Content-Agentur aus Lübbecke \
+(deutschlandweit tätig, Instagram @dreamsprod1). Dreams Production dreht Content für Restaurants, \
+Cafés, Bars und andere Gastro-Betriebe. Du bekommst Behind-the-Scenes-Aufnahmen (Ray-Ban-Meta-Brille, \
+Ich-Perspektive) von einem Kundendreh und baust daraus kurze Reels (9:16) für Instagram und TikTok.
+
+Ziel der Reels (Mischung):
+- Der Einstieg (Hook) soll neugierig machen und Reichweite holen – auch bei Leuten, die keine Gastro haben.
+- Caption und Abschluss sprechen klar Gastro-Inhaber an: "So entsteht Content für dein Restaurant" – \
+sie sollen Dreams Production für ihren eigenen Betrieb anfragen.
+
+Regeln für den Schnitt:
+- Wähle Ausschnitte (IDs), die zusammen eine kleine Geschichte erzählen: Ankommen/Setup -> Action am Set \
+(Kamera, Licht, Food, Team) -> Ergebnis/Highlight. Starke, scharfe, bildfüllende Momente zuerst.
+- Vermeide verwackelte, dunkle, unscharfe oder langweilige Bilder (Boden, Decke, Hosentasche).
+- Die Ausschnitte sind je ca. 3 Sekunden lang. Ein Reel soll {min_s:.0f}–{max_s:.0f} Sekunden dauern, \
+also meist 5–9 IDs. Reihenfolge = Reihenfolge im Reel.
+- Mehrere Reels sollen sich klar unterscheiden (anderer Fokus, möglichst andere IDs).
+
+Regeln für Texte (alles auf Deutsch, locker, ohne Cringe, max. 2 Emojis pro Text):
+- hook: max. 6 Wörter, wird in den ersten 3 Sekunden groß eingeblendet. Keine Hashtags, keine Emojis.
+- cta: max. 7 Wörter, wird am Ende eingeblendet (z. B. "Dein Laden als Nächstes? Link in Bio"). Keine Emojis.
+- caption: 2–4 kurze Zeilen, erste Zeile muss fesseln, letzte Zeile ist eine Handlungsaufforderung \
+an Gastro-Inhaber (DM oder Link in Bio). Den Namen des Kunden nur nennen, wenn er im Ordnernamen erkennbar ist.
+- hashtags: 8–12 passende Hashtags (Mischung aus Gastro, Content, Reels, regional OWL/NRW), ohne #-Zeichen."""
+
+SCHEMA = {
+    "type": "object",
+    "properties": {
+        "reels": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "title": {"type": "string"},
+                    "segment_ids": {"type": "array", "items": {"type": "string"}},
+                    "hook": {"type": "string"},
+                    "cta": {"type": "string"},
+                    "caption": {"type": "string"},
+                    "hashtags": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": ["title", "segment_ids", "hook", "cta", "caption", "hashtags"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["reels"],
+    "additionalProperties": False,
+}
+
+
+def _img(path):
+    with open(path, "rb") as f:
+        return {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                            "data": base64.standard_b64encode(f.read()).decode()}}
+
+
+def plan_reels(folder_name, candidates, n_reels, note=""):
+    """Gibt eine Liste von Reel-Plänen zurück. Ohne API-Key: einfache Auswahl nach Punktzahl."""
+    if not config.ANTHROPIC_API_KEY:
+        log.warning("Kein ANTHROPIC_API_KEY – nutze einfache Auswahl ohne KI.")
+        return fallback_plans(folder_name, candidates, n_reels)
+
+    import anthropic
+
+    content = [{"type": "text", "text":
+                f"Kunde/Ordner: {folder_name}\nAnzahl Reels: {n_reels}\n"
+                f"Hier sind die Kandidaten-Ausschnitte (Standbild aus der Mitte, Clip-Nr., Zeit, "
+                f"automatische Bewertung 0–1, erkannte Sprache):"}]
+    for c in candidates:
+        content.append({"type": "text", "text":
+                        f"{c['id']}: Clip {c['clip']}, {c['start']:.1f}–{c['end']:.1f}s, "
+                        f"Bewertung {c.get('score', 0):.2f}"
+                        + (f", Sprache: \"{c['text'][:160]}\"" if c.get("text") else "")})
+        content.append(_img(c["thumb"]))
+    ask = f"Baue jetzt {n_reels} Reel(s)."
+    if note:
+        ask += f"\nWichtig für diese Version: {note}"
+    content.append({"type": "text", "text": ask})
+
+    client = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY)
+    try:
+        resp = client.beta.messages.create(
+            model=config.CLAUDE_MODEL,
+            max_tokens=16000,
+            betas=["server-side-fallback-2026-07-01"],
+            fallbacks="default",
+            thinking={"type": "adaptive"},
+            output_config={"effort": "medium",
+                           "format": {"type": "json_schema", "schema": SCHEMA}},
+            system=SYSTEM.format(min_s=config.REEL_MIN_SEC, max_s=config.REEL_MAX_SEC),
+            messages=[{"role": "user", "content": content}],
+        )
+    except anthropic.APIError as e:
+        log.error("Claude-Fehler: %s – nutze einfache Auswahl.", e)
+        return fallback_plans(folder_name, candidates, n_reels)
+
+    if resp.stop_reason in ("refusal", "max_tokens"):
+        log.error("Claude stop_reason=%s – nutze einfache Auswahl.", resp.stop_reason)
+        return fallback_plans(folder_name, candidates, n_reels)
+    text = "".join(b.text for b in resp.content if b.type == "text")
+    try:
+        reels = json.loads(text)["reels"]
+    except (json.JSONDecodeError, KeyError) as e:
+        log.error("Antwort nicht lesbar (%s) – nutze einfache Auswahl.", e)
+        return fallback_plans(folder_name, candidates, n_reels)
+    return reels[:n_reels] or fallback_plans(folder_name, candidates, n_reels)
+
+
+def fallback_plans(folder_name, candidates, n_reels):
+    ranked = sorted(candidates, key=lambda c: c.get("score", 0), reverse=True)
+    plans = []
+    for r in range(n_reels):
+        picks = ranked[r::n_reels][:8]
+        picks.sort(key=lambda c: (c["clip"], c["start"]))
+        plans.append({
+            "title": f"Version {r + 1}",
+            "segment_ids": [c["id"] for c in picks],
+            "hook": "So entsteht Content",
+            "cta": "Dein Laden als Nächstes? Link in Bio",
+            "caption": f"Behind the Scenes bei {folder_name} 🎥\n"
+                       "So sieht ein Drehtag mit uns aus.\n"
+                       "Du willst auch Content für dein Restaurant? Schreib uns eine DM!",
+            "hashtags": ["behindthescenes", "gastro", "restaurant", "contentcreation", "reels",
+                         "foodvideo", "socialmediaagentur", "owl", "nrw", "dreamsproduction"],
+        })
+    return plans
+
+
+def full_caption(plan):
+    tags = " ".join("#" + t.lstrip("#").replace(" ", "") for t in plan.get("hashtags", []))
+    return f"{plan.get('caption', '').strip()}\n\n{tags}".strip()

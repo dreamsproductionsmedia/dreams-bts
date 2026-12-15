@@ -1,0 +1,90 @@
+name: BTS Autopilot
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"   # alle 10 Minuten (GitHub startet oft etwas später)
+  workflow_dispatch:          # "Run workflow"-Button zum sofortigen Starten
+
+concurrency:
+  group: bts-bot
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      DRIVE_FOLDER_ID: ${{ secrets.DRIVE_FOLDER_ID }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+      IG_USER_ID: ${{ secrets.IG_USER_ID }}
+      GOOGLE_SA: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+      STATE_KEY: ${{ secrets.TELEGRAM_TOKEN }}-${{ secrets.ANTHROPIC_API_KEY }}
+      GOOGLE_SERVICE_ACCOUNT_FILE: /tmp/sa.json
+      DB_FILE: state.db
+      WORK_DIR: /tmp/work
+      CHECK_INTERVAL_MIN: "10"
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+
+      - name: Zustand laden
+        run: |
+          if [ -f state/state.db.enc ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -in state/state.db.enc -out state.db -pass env:STATE_KEY
+          fi
+          printf '%s' "$GOOGLE_SA" > /tmp/sa.json
+          [ -f state.db ] && python state_hash.py state.db > /tmp/hash_before || echo none > /tmp/hash_before
+
+      - name: Leichte Pakete
+        run: pip install -q -r requirements-light.txt
+
+      - name: Nachrichten, Drive, Posten
+        id: light
+        run: python runner.py light
+
+      - name: Schnitt-Werkzeuge installieren
+        if: steps.light.outputs.needs_heavy == 'true'
+        run: |
+          which ffmpeg || (sudo apt-get update -q && sudo apt-get install -y -q ffmpeg)
+          pip install -q -r requirements.txt
+
+      - name: Whisper-Modell aus Cache
+        if: steps.light.outputs.needs_heavy == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: whisper-small-v1
+
+      - name: Reels schneiden
+        if: steps.light.outputs.needs_heavy == 'true'
+        run: python runner.py heavy
+
+      - name: Zustand speichern
+        if: always()
+        run: |
+          [ -f state.db ] || exit 0
+          python state_hash.py state.db > /tmp/hash_after
+          if cmp -s /tmp/hash_before /tmp/hash_after && [ -f state/state.db.enc ]; then
+            echo "Keine Änderung."; exit 0
+          fi
+          mkdir -p state
+          openssl enc -aes-256-cbc -pbkdf2 -salt -in state.db -out state/state.db.enc -pass env:STATE_KEY
+          git config user.name "bts-bot"
+          git config user.email "bts-bot@users.noreply.github.com"
+          git add state/state.db.enc
+          git commit -q -m "Zustand aktualisiert"
+          git push -q
