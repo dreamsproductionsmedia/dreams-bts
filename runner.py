@@ -119,6 +119,8 @@ def handle_button(q):
         folder = db.get_folder(ident)
         name = folder["name"] if folder else ident
         if action == "yes":
+            if folder is not None and folder["status"] in ("queued", "processing", "review"):
+                return  # schon in Arbeit – doppelte Klicks ignorieren
             if folder is None:
                 db.upsert_folder(ident, name, 0)
             db.set_folder_status(ident, "queued")
