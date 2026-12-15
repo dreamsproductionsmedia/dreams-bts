@@ -28,11 +28,11 @@ DELAY_HINT = "Ich melde mich in ein paar Minuten."
 
 # ------------------------------------------------------------------ Telegram (HTTP)
 
-def tg(method, files=None, timeout=60, **params):
+def tg(method, files=None, http_timeout=60, **params):
     for k, v in list(params.items()):
         if isinstance(v, (dict, list)):
             params[k] = json.dumps(v, ensure_ascii=False)
-    r = requests.post(f"{API}/{method}", data=params, files=files, timeout=timeout)
+    r = requests.post(f"{API}/{method}", data=params, files=files, timeout=http_timeout)
     data = r.json()
     if not data.get("ok"):
         log.warning("Telegram %s: %s", method, data.get("description"))
@@ -66,7 +66,7 @@ def send_reel_preview(rid, prefix=""):
            caption=f"{prefix}🎬 {plan.get('title', 'Reel')}"[:1000])
     else:
         with open(r["path"], "rb") as fh:
-            res = tg("sendVideo", files={"video": fh}, timeout=600, chat_id=CHAT, supports_streaming=True,
+            res = tg("sendVideo", files={"video": fh}, http_timeout=600, chat_id=CHAT, supports_streaming=True,
                      width=1080, height=1920, caption=f"{prefix}🎬 {plan.get('title', 'Reel')}"[:1000])
         if res and res.get("video"):
             db.update_reel(rid, tg_file_id=res["video"]["file_id"])
