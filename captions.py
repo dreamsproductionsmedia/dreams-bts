@@ -47,6 +47,14 @@ Regeln für Texte (alles auf Deutsch, locker, ohne Cringe, max. 2 Emojis pro Tex
 oder provozieren, sodass man weiterschauen MUSS. Konkret statt allgemein. Formate, die gut laufen: \
 "POV: …", "Das sieht keiner vom Fight", "So entsteht ein Fight-Video", "Niemand zeigt dir das", \
 "Wir standen direkt am Ring". Keine Floskeln wie "Behind the Scenes" allein. Keine Hashtags, keine Emojis.
+- story_lines: Das Reel wird als kleine Geschichte erzählt – wie ein Storytelling-Reel eines Creators, \
+der zeigt, wie er für einen Kunden arbeitet. Schreibe 5–9 kurze Zeilen (je 3–7 Wörter), die nacheinander \
+als Untertitel über dem Video laufen, eine Zeile ca. alle 2–3 Sekunden, passend zu dem, was gerade zu sehen ist. \
+Ich-/Wir-Perspektive von Dreams Production, natürlich gesprochen, wie jemand erzählt. Beispiel-Stil: \
+"So drehen wir für Rustam seine Fight-Videos" / "Diesmal waren wir direkt am Ring" / "Kurz vor dem Einlaufen" / \
+"Die Halle war komplett voll" / "Dann ging's richtig los" / "Und das ist das Ergebnis". Die erste Zeile ist \
+der Story-Einstieg und muss sofort neugierig machen. Wenn im Clip etwas Starkes gesagt wird, darfst du es zitieren. \
+Keine Emojis, keine Hashtags.
 - cta: max. 7 Wörter, wird am Ende eingeblendet, MUSS zum Dreh passen. Beispiele: Gastro → \
 "Dein Laden als Nächstes? Link in Bio"; Sport/Kampf → "Dein Fight verdient solche Bilder"; \
 Vlog/Creator → "Dein Projekt als Nächstes? Link in Bio"; Firma → "Deine Firma im Fokus? Schreib uns". \
@@ -68,11 +76,12 @@ SCHEMA = {
                     "title": {"type": "string"},
                     "segment_ids": {"type": "array", "items": {"type": "string"}},
                     "hook": {"type": "string"},
+                    "story_lines": {"type": "array", "items": {"type": "string"}},
                     "cta": {"type": "string"},
                     "caption": {"type": "string"},
                     "hashtags": {"type": "array", "items": {"type": "string"}},
                 },
-                "required": ["title", "segment_ids", "hook", "cta", "caption", "hashtags"],
+                "required": ["title", "segment_ids", "hook", "story_lines", "cta", "caption", "hashtags"],
                 "additionalProperties": False,
             },
         }
@@ -150,6 +159,7 @@ def fallback_plans(folder_name, candidates, n_reels):
             "title": f"Version {r + 1}",
             "segment_ids": [c["id"] for c in picks],
             "hook": "So entsteht Content",
+            "story_lines": [],
             "cta": "Dein Projekt als Nächstes? Link in Bio",
             "caption": f"Behind the Scenes bei {folder_name} 🎥\n"
                        "So sieht ein Drehtag mit uns aus.\n"

@@ -63,7 +63,7 @@ def build_reels(folder_id, folder_name, analysis, n, note="", progress=lambda m:
         progress(f"✂️ Schneide Reel {i}/{len(plans)} ({editor.duration_of(segs):.0f} s) …")
         out = out_dir / f"reel_{int(time.time())}_{i}.mp4"
         editor.render_reel(segs, analysis["clips"], plan.get("hook", ""), plan.get("cta", ""),
-                           out, work_dir(folder_id))
+                           out, work_dir(folder_id), plan.get("story_lines") or [])
         plan["segment_ids"] = [s["id"] for s in segs]
         ids.append(db.add_reel(folder_id, i, out, plan, captions.full_caption(plan)))
     return ids

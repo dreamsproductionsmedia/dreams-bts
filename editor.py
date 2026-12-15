@@ -253,7 +253,7 @@ def _ass_text(s):
     return s.replace("\\", "").replace("{", "(").replace("}", ")").replace("\n", " ").strip()
 
 
-def build_ass(segments, clips, hook, cta, total, out: Path, has_logo: bool):
+def build_ass(segments, clips, hook, cta, total, out: Path, has_logo: bool, story=None):
     accent = config.ACCENT_COLOR.upper()
     accent_bgr = f"&H00{accent[4:6]}{accent[2:4]}{accent[0:2]}" if len(accent) == 6 else "&H00FFFFFF"
     font = config.FONT_NAME
@@ -266,9 +266,10 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Sub,{font},66,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,5,2,2,90,90,430,1
-Style: Hook,{font},80,{accent_bgr},&H00FFFFFF,&H00000000,&H50000000,-1,0,0,0,100,100,0,0,3,22,0,8,90,90,300,1
-Style: Cta,{font},62,&H00FFFFFF,&H00FFFFFF,&H00000000,&H50000000,-1,0,0,0,100,100,0,0,3,20,0,5,110,110,0,1
+Style: Sub,{font},62,&H00FFFFFF,&H00FFFFFF,&H00000000,&H78000000,-1,0,0,0,100,100,0,0,1,2.5,3,2,110,110,640,1
+Style: Story,{font},62,&H00FFFFFF,&H00FFFFFF,&H00000000,&H78000000,-1,0,0,0,100,100,0,0,1,2.5,3,2,110,110,640,1
+Style: Hook,{font},84,{accent_bgr},&H00FFFFFF,&H30000000,&H00000000,-1,0,0,0,100,100,2,0,3,20,0,8,100,100,330,1
+Style: Cta,{font},64,&H00FFFFFF,&H00FFFFFF,&H00000000,&H78000000,-1,0,0,0,100,100,0,0,3,22,0,5,110,110,0,1
 Style: Mark,{font},40,&H50FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,1,0,1,2,0,9,60,60,90,1
 
 [Events]
@@ -280,7 +281,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     offset = 0.0
     hook_end = min(3.2, total)
     cta_start = max(hook_end, total - 3.0) if cta else total
-    for seg in segments:
+    story = [t for t in (story or []) if t and t.strip()]
+    for seg in segments if not story else []:
         ws = [w for w in words_by_clip.get(seg["clip"], [])
               if seg["start"] <= (w["start"] + w["end"]) / 2 <= seg["end"]]
         group = []
@@ -299,12 +301,33 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             if w is not None:
                 group.append(w)
         offset += seg["end"] - seg["start"]
+    if story:
+        # Erzähl-Texte wie im Storytelling-Reel: nacheinander, je an Schnittkanten ausgerichtet
+        bounds, acc = [0.0], 0.0
+        for seg in segments:
+            acc += seg["end"] - seg["start"]
+            bounds.append(min(acc, total))
+        usable = [b for b in bounds if b <= cta_start + 0.05]
+        story = story[:max(1, int(cta_start // 1.6))]
+        n = len(story)
+        for i, line in enumerate(story):
+            a = cta_start * i / n
+            b = cta_start * (i + 1) / n
+            # auf nächste Schnittkante einrasten, wenn nah dran
+            a = min(usable, key=lambda x: abs(x - a)) if i and min(abs(x - a) for x in usable) < 0.7 else a
+            b = min(usable, key=lambda x: abs(x - b)) if i < n - 1 and min(abs(x - b) for x in usable) < 0.7 else b
+            if b - a < 0.8:
+                continue
+            ev.append(f"Dialogue: 0,{_ass_time(a)},{_ass_time(b)},Story,,0,0,0,,"
+                      f"{{\\fad(80,80)}}{_ass_text(line)}")
     if hook:
+        # "Stempel"-Look: leicht schräg, ploppt rein
         ev.append(f"Dialogue: 1,{_ass_time(0)},{_ass_time(hook_end)},Hook,,0,0,0,,"
-                  f"{{\\fad(120,200)}}{_ass_text(hook)}")
+                  f"{{\\frz4\\fscx130\\fscy130\\t(0,180,\\fscx96\\fscy96)\\t(180,260,\\fscx100\\fscy100)"
+                  f"\\fad(0,200)}}{_ass_text(hook).upper()}")
     if cta:
         ev.append(f"Dialogue: 1,{_ass_time(cta_start)},{_ass_time(total)},Cta,,0,0,0,,"
-                  f"{{\\fad(200,0)}}{_ass_text(cta)}")
+                  f"{{\\fscx85\\fscy85\\t(0,180,\\fscx100\\fscy100)\\fad(150,0)}}{_ass_text(cta)}")
     if not has_logo and config.WATERMARK_TEXT:
         ev.append(f"Dialogue: 0,{_ass_time(0)},{_ass_time(total)},Mark,,0,0,0,,{_ass_text(config.WATERMARK_TEXT)}")
     out.write_text(header + "\n".join(ev) + "\n", encoding="utf-8")
@@ -331,7 +354,7 @@ def cut_segment(seg, dst: Path):
     return dst
 
 
-def render_reel(segments, clips, hook, cta, out_path: Path, work: Path):
+def render_reel(segments, clips, hook, cta, out_path: Path, work: Path, story=None):
     tmp = work / f"tmp_{out_path.stem}"
     if tmp.exists():
         shutil.rmtree(tmp)
@@ -346,7 +369,7 @@ def render_reel(segments, clips, hook, cta, out_path: Path, work: Path):
 
     logo = Path(config.LOGO_FILE)
     has_logo = logo.exists()
-    build_ass(segments, clips, hook, cta, total, tmp / "subs.ass", has_logo)
+    build_ass(segments, clips, hook, cta, total, tmp / "subs.ass", has_logo, story)
     fontsdir = Path(config.FONT_DIR)
     ass = "ass=subs.ass" + (f":fontsdir='{fontsdir}'" if fontsdir.exists() else "")
     fade = f"fade=t=in:st=0:d=0.25,fade=t=out:st={max(0, total - 0.4):.2f}:d=0.4"
