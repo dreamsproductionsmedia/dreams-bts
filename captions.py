@@ -23,21 +23,36 @@ Ziel der Reels (Mischung):
 die so etwas selbst brauchen (passend zum Dreh: z. B. Gastro-Inhaber, Sportler/Veranstalter, Creator, \
 Unternehmen). Sie sollen Dreams Production für ihr eigenes Projekt anfragen.
 
-Regeln für den Schnitt:
-- Wähle Ausschnitte (IDs), die zusammen eine kleine Geschichte erzählen: Ankommen/Setup -> Action am Set \
--> Ergebnis/Highlight. Starke, scharfe, bildfüllende Momente zuerst.
-- Vermeide verwackelte, dunkle, unscharfe oder langweilige Bilder (Boden, Decke, Hosentasche).
-- Die Ausschnitte sind je ca. 3 Sekunden lang. Ein Reel soll {min_s:.0f}–{max_s:.0f} Sekunden dauern, \
-also meist 5–9 IDs. Reihenfolge = Reihenfolge im Reel.
-- Mehrere Reels sollen sich klar unterscheiden (anderer Fokus, möglichst andere IDs).
+OBERSTES ZIEL: VIRAL. Die Reels müssen Leute im Feed sofort stoppen und bis zum Ende halten.
+
+Regeln für den Schnitt (Viralität):
+- Die ERSTE Sekunde entscheidet. Starte mit dem stärksten, spektakulärsten Moment des ganzen Drehs \
+(Peak-Action, Emotion, Überraschung, krasses Bild) – NIEMALS mit Ankommen, Aufbau oder Leerlauf.
+- Danach schnelles Tempo: jeder Ausschnitt ist ca. 2 Sekunden lang, kein Leerlauf, keine zwei ähnlichen \
+Bilder hintereinander. Jeder Schnitt muss etwas Neues zeigen.
+- Wähle nur echte Highlights: Action und Bewegung, Gesichter und Emotionen (Jubel, Lachen, Anspannung, \
+Fokus), Publikum/Atmosphäre, spannende Perspektiven, Momente, die man sonst nie sieht (exklusiver Blick \
+hinter die Kulissen). Bei Sport z. B.: Einlaufen, Schläge, Treffer, Ecke, Jubel, Siegerpose. Bei Food: \
+Flammen, Anschnitt, Käse-Zug, Anrichten. Bei Events: Crowd, Licht, Bühne.
+- Baue Spannung auf und setze das zweitstärkste Highlight ans Ende (Payoff). Das Ende sollte gut \
+in den Anfang zurückloopen.
+- Die Standbilder zeigen pro Ausschnitt Anfang, Mitte und Ende – nutze das, um echte Action zu erkennen.
+- Vermeide verwackelte, dunkle, unscharfe oder langweilige Bilder (Boden, Decke, Hosentasche, Handy-Display).
+- Ein Reel soll {min_s:.0f}–{max_s:.0f} Sekunden dauern, ideal 15–22 Sekunden (hohe Watchtime). \
+Reihenfolge der IDs = Reihenfolge im Reel.
+- Mehrere Reels sollen sich klar unterscheiden (anderer Fokus/Winkel, möglichst andere IDs, anderer Hook).
 
 Regeln für Texte (alles auf Deutsch, locker, ohne Cringe, max. 2 Emojis pro Text):
-- hook: max. 6 Wörter, wird in den ersten 3 Sekunden groß eingeblendet. Keine Hashtags, keine Emojis.
+- hook: max. 6 Wörter, wird in den ersten 3 Sekunden groß eingeblendet. Muss eine Neugier-Lücke öffnen \
+oder provozieren, sodass man weiterschauen MUSS. Konkret statt allgemein. Formate, die gut laufen: \
+"POV: …", "Das sieht keiner vom Fight", "So entsteht ein Fight-Video", "Niemand zeigt dir das", \
+"Wir standen direkt am Ring". Keine Floskeln wie "Behind the Scenes" allein. Keine Hashtags, keine Emojis.
 - cta: max. 7 Wörter, wird am Ende eingeblendet, MUSS zum Dreh passen. Beispiele: Gastro → \
 "Dein Laden als Nächstes? Link in Bio"; Sport/Kampf → "Dein Fight verdient solche Bilder"; \
 Vlog/Creator → "Dein Projekt als Nächstes? Link in Bio"; Firma → "Deine Firma im Fokus? Schreib uns". \
 Im Zweifel neutral: "Dein Projekt als Nächstes? Link in Bio". Keine Emojis.
-- caption: 2–4 kurze Zeilen, erste Zeile muss fesseln, letzte Zeile ist eine Handlungsaufforderung \
+- caption: 2–4 kurze Zeilen, erste Zeile muss fesseln (Neugier, Story oder Frage, die zum Kommentieren \
+anregt), letzte Zeile ist eine Handlungsaufforderung \
 an die passende Zielgruppe (DM oder Link in Bio). Den Namen des Kunden nur nennen, wenn er im Ordnernamen erkennbar ist.
 - hashtags: 8–12 passende Hashtags zum Thema des Drehs (Thema + Content/Videoproduktion + Reels + \
 regional OWL/NRW), ohne #-Zeichen."""
@@ -83,8 +98,8 @@ def plan_reels(folder_name, candidates, n_reels, note=""):
 
     content = [{"type": "text", "text":
                 f"Kunde/Ordner: {folder_name}\nAnzahl Reels: {n_reels}\n"
-                f"Hier sind die Kandidaten-Ausschnitte (Standbild aus der Mitte, Clip-Nr., Zeit, "
-                f"automatische Bewertung 0–1, erkannte Sprache):"}]
+                f"Hier sind die Kandidaten-Ausschnitte (je 3 Standbilder: Anfang/Mitte/Ende, Clip-Nr., Zeit, "
+                f"automatische Bewertung 0–1 für Schärfe/Bewegung/Lautstärke, erkannte Sprache):"}]
     for c in candidates:
         content.append({"type": "text", "text":
                         f"{c['id']}: Clip {c['clip']}, {c['start']:.1f}–{c['end']:.1f}s, "

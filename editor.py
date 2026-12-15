@@ -15,10 +15,10 @@ log = logging.getLogger(__name__)
 W, H, FPS = 1080, 1920, 30
 PROXY_H = 360          # Analyse-Auflösung (spart Rechenzeit auf dem kleinen Server)
 PROXY_FPS = 10
-WIN_SEC = 3.0          # Länge eines Kandidaten-Ausschnitts
+WIN_SEC = 2.0          # Länge eines Kandidaten-Ausschnitts (kurz = schnelle Schnitte)
 EDGE_SKIP = 0.6        # Anfang/Ende jedes Clips ignorieren (Brille an-/ausschalten)
-MAX_CANDIDATES = 30
-MAX_PER_CLIP = 6
+MAX_CANDIDATES = 45
+MAX_PER_CLIP = 12     # bei wenigen Clips automatisch mehr
 
 
 def run(cmd, **kw):
@@ -138,6 +138,21 @@ def save_thumb(src, t, dst, width=384):
     return dst
 
 
+def save_strip(src, start, end, dst, height=300):
+    """Drei Standbilder (Anfang, Mitte, Ende) nebeneinander – so sieht die KI auch Bewegung/Action."""
+    d = end - start
+    ts = [start + d * 0.15, start + d * 0.5, start + d * 0.85]
+    cmd = ["ffmpeg", "-y", "-v", "error"]
+    for t in ts:
+        cmd += ["-ss", f"{t:.2f}", "-i", str(src)]
+    fc = ";".join(f"[{i}:v]scale=-2:{height},setsar=1[v{i}]" for i in range(3)) + ";[v0][v1][v2]hstack=inputs=3"
+    try:
+        run(cmd + ["-filter_complex", fc, "-frames:v", "1", "-q:v", "5", str(dst)])
+    except Exception:
+        return save_thumb(src, (start + end) / 2, dst)
+    return dst
+
+
 def analyze_clip(ci, src: Path, work: Path):
     """Zerlegt einen Clip in Kandidaten-Ausschnitte mit Bewertung."""
     info = probe(src)
@@ -164,7 +179,9 @@ def analyze_clip(ci, src: Path, work: Path):
             fs, fe = int(ws * PROXY_FPS), max(int(ws * PROXY_FPS) + 1, int(we * PROXY_FPS))
             m = float(np.mean(motion[fs:fe])) if fs < len(motion) else 0.0
             sh = float(np.median(sharp[fs:fe])) if fs < len(sharp) else 0.0
-            a = float(np.mean(rms[int(ws * 10):max(int(ws * 10) + 1, int(we * 10))])) if rms.size > 1 else 0.0
+            seg_rms = rms[int(ws * 10):max(int(ws * 10) + 1, int(we * 10))] if rms.size > 1 else np.zeros(1)
+            # Spitzen zählen (Jubel, Schlag, Lachen) – nicht nur Durchschnitt
+            a = float(0.5 * np.mean(seg_rms) + 0.5 * np.max(seg_rms)) if seg_rms.size else 0.0
             wtext = " ".join(w["word"] for w in words if ws <= (w["start"] + w["end"]) / 2 <= we)
             windows.append({"clip": ci, "src": str(src), "start": round(ws, 2), "end": round(we, 2),
                             "motion": m, "sharp": sh, "loud": a, "text": wtext})
@@ -182,16 +199,18 @@ def score_windows(clips):
     ld = _norm([w["loud"] for w in allw])
     for w, m, s, l in zip(allw, mot, sh, ld):
         speech = 1.0 if len(w["text"].split()) >= 3 else 0.0
-        w["score"] = round(float(0.35 * s + 0.3 * m + 0.15 * l + 0.2 * speech), 3)
+        w["score"] = round(float(0.3 * s + 0.3 * m + 0.25 * l + 0.15 * speech), 3)
     return allw
 
 
 def pick_candidates(clips, work: Path):
     """Beste Ausschnitte auswählen (verteilt über alle Clips) und Vorschaubilder speichern."""
     allw = sorted(score_windows(clips), key=lambda w: w["score"], reverse=True)
+    n_clips = max(1, len({w["clip"] for w in allw}))
+    cap = max(MAX_PER_CLIP, MAX_CANDIDATES // n_clips + 2)
     per_clip, chosen = {}, []
     for w in allw:
-        if per_clip.get(w["clip"], 0) >= MAX_PER_CLIP:
+        if per_clip.get(w["clip"], 0) >= cap:
             continue
         per_clip[w["clip"]] = per_clip.get(w["clip"], 0) + 1
         chosen.append(w)
@@ -202,7 +221,7 @@ def pick_candidates(clips, work: Path):
     thumbs.mkdir(exist_ok=True)
     for i, w in enumerate(chosen):
         w["id"] = f"S{i + 1}"
-        w["thumb"] = str(save_thumb(w["src"], (w["start"] + w["end"]) / 2, thumbs / f"{w['id']}.jpg"))
+        w["thumb"] = str(save_strip(w["src"], w["start"], w["end"], thumbs / f"{w['id']}.jpg"))
     return chosen
 
 
