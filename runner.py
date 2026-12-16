@@ -8,6 +8,7 @@ Der Zustand (state.db) wird zwischen den Läufen verschlüsselt im Repository ge
 """
 import json
 import logging
+import re
 import os
 import sys
 import tempfile
@@ -47,15 +48,53 @@ def send(text, buttons=None):
 
 
 def folder_buttons(fid):
-    return [[{"text": "✅ Bearbeiten", "callback_data": f"f:yes:{fid}"},
-             {"text": "❌ Nein", "callback_data": f"f:no:{fid}"}]]
+    return [[{"text": "✅ Automatisch", "callback_data": f"f:yes:{fid}"},
+             {"text": "✍️ Mit Wunsch", "callback_data": f"f:wish:{fid}"}],
+            [{"text": "❌ Nein", "callback_data": f"f:no:{fid}"}]]
+
+
+WISH_HELP = ("Schreib mir jetzt in einer Nachricht, was für ein Video das ist und wie du es willst. "
+             "Du kannst auch Länge und Anzahl angeben.\n\nBeispiel:\n"
+             "„Boxkampf von Rustam. Fokus auf Einlaufen und Jubel, Hook mit seinem Namen, 20 Sekunden, 1 Reel“")
+
+
+def parse_wish(text):
+    """Sekunden und Anzahl Reels aus dem Wunschtext lesen (z. B. „20 Sekunden“, „2 Reels“, „1 Minute“)."""
+    t = text.lower()
+    secs = None
+    m = re.search(r"(\d{1,3})\s*(?:s\b|sek|sec|sekunde)", t)
+    if m:
+        secs = int(m.group(1))
+    else:
+        m = re.search(r"(\d|eine?)\s*min", t)
+        if m:
+            secs = 60 * (1 if m.group(1).startswith("ein") else int(m.group(1)))
+    if secs:
+        secs = max(6, min(90, secs))
+    count = None
+    m = re.search(r"(\d|ein|eine|zwei|drei)\s*(?:reels?|videos?|versionen?)\b", t)
+    if m:
+        w = m.group(1)
+        count = {"ein": 1, "eine": 1, "zwei": 2, "drei": 3}.get(w) or int(w)
+        count = max(1, min(3, count))
+    return secs, count
+
+
+def wish_length(secs):
+    return (max(5.0, secs - 1.5), secs + 1.0) if secs else None
+
+
+def set_await(kind, ident):
+    db.kv_set("edit_caption", "")
+    db.kv_set("await", f"{kind}:{ident}" if kind else "")
 
 
 def reel_buttons(rid):
     return [[{"text": "✅ Posten", "callback_data": f"r:post:{rid}"},
              {"text": "❌ Verwerfen", "callback_data": f"r:drop:{rid}"}],
             [{"text": "🔁 Neu schneiden", "callback_data": f"r:redo:{rid}"},
-             {"text": "✏️ Caption ändern", "callback_data": f"r:cap:{rid}"}]]
+             {"text": "💬 Neu mit Wunsch", "callback_data": f"r:rwish:{rid}"}],
+            [{"text": "✏️ Caption ändern", "callback_data": f"r:cap:{rid}"}]]
 
 
 def send_reel_preview(rid, prefix=""):
@@ -118,6 +157,14 @@ def handle_button(q):
     if kind == "f":
         folder = db.get_folder(ident)
         name = folder["name"] if folder else ident
+        if action == "wish":
+            if folder is not None and folder["status"] in ("processing", "review"):
+                return
+            if folder is None:
+                db.upsert_folder(ident, name, 0)
+            set_await("wish", ident)
+            send(f"✍️ {name}\n\n{WISH_HELP}")
+            return
         if action == "yes":
             if folder is not None and folder["status"] in ("queued", "processing", "review"):
                 return  # schon in Arbeit – doppelte Klicks ignorieren
@@ -144,7 +191,12 @@ def handle_button(q):
     elif action == "redo":
         db.update_reel(rid, status="redo")
         send(f"🔁 Ich schneide eine neue Version. {DELAY_HINT}")
+    elif action == "rwish":
+        set_await("rwish", rid)
+        send("💬 Was soll an der neuen Version anders sein? Schreib es mir in einer Nachricht.\n\n"
+             "Beispiel: „Kürzer, 15 Sekunden, mehr Jubel am Anfang, Hook lustiger“")
     elif action == "cap":
+        set_await("", "")
         db.kv_set("edit_caption", str(rid))
         send("✏️ Schick mir jetzt die neue Caption (inkl. Hashtags) als Nachricht.")
 
@@ -166,12 +218,45 @@ def handle_message(m):
         elif cmd == "/check":
             send("🔍 Drive wird gerade geprüft …")
         return
+    waiting = db.kv_get("await") or ""
+    if waiting and text:
+        kind, ident = waiting.split(":", 1)
+        set_await("", "")
+        secs, count = parse_wish(text)
+        info = []
+        if secs:
+            info.append(f"{secs} Sek.")
+        if kind == "wish":
+            folder = db.get_folder(ident)
+            name = folder["name"] if folder else ident
+            db.kv_set(f"wish:{ident}", text)
+            if count:
+                info.append(f"{count} Reel(s)")
+            db.set_folder_status(ident, "queued")
+            send(f"👍 Verstanden{' (' + ', '.join(info) + ')' if info else ''}. "
+                 f"{name} kommt mit deinem Wunsch in die Warteschlange. {DELAY_HINT}")
+        else:
+            r = db.get_reel(int(ident))
+            if r is None or r["status"] != "review":
+                send("Dieses Reel ist schon erledigt.")
+                return
+            db.kv_set(f"rwish:{ident}", text)
+            db.update_reel(int(ident), status="redo")
+            send(f"🔁 Verstanden{' (' + ', '.join(info) + ')' if info else ''}. "
+                 f"Ich schneide eine neue Version nach deinem Wunsch. {DELAY_HINT}")
+        return
     rid = db.kv_get("edit_caption")
     if rid and text:
         db.kv_set("edit_caption", "")
         db.update_reel(int(rid), caption=text)
         send(f"📝 Neue Caption gespeichert:\n\n{text}", reel_buttons(int(rid)))
     else:
+        with db.conn() as c:
+            asked = c.execute("SELECT id FROM folders WHERE status='asked'").fetchall()
+        if len(asked) == 1 and text:
+            # Freitext ohne Button = Wunsch für den einen offenen Ordner
+            db.kv_set("await", f"wish:{asked[0]['id']}")
+            return handle_message(m)
         send("Ich warte gerade auf nichts 🙂 Befehle: /status /ordner")
 
 
@@ -305,7 +390,10 @@ def process_heavy(deadline):
         db.set_folder_status(f["id"], "processing")
         try:
             send(f"✂️ {f['name']}: lade Clips und schneide … (dauert ca. 5–20 Min.)")
-            ids = pipeline.build_reels(f["id"], f["name"], get_analysis(f["id"]), config.REELS_PER_FOLDER)
+            wish = db.kv_get(f"wish:{f['id']}") or ""
+            secs, count = parse_wish(wish) if wish else (None, None)
+            ids = pipeline.build_reels(f["id"], f["name"], get_analysis(f["id"]), count or config.REELS_PER_FOLDER,
+                                       wish=wish, length=wish_length(secs))
             send(f"✅ {f['name']}: {len(ids)} Reel(s) fertig – bitte prüfen:")
             _deliver(f["id"], ids, lambda i, n: f"{i}/{n} ")
         except Exception as e:  # noqa: BLE001
@@ -322,8 +410,15 @@ def process_heavy(deadline):
         old = json.loads(r["plan"])
         note = ("Mach eine deutlich andere Version als vorher: andere Ausschnitte (vorher genutzt: "
                 + ", ".join(old.get("segment_ids", [])) + f"), anderer Hook als „{old.get('hook', '')}“.")
+        fwish = db.kv_get(f"wish:{r['folder_id']}") or ""
+        rwish = db.kv_get(f"rwish:{r['id']}") or ""
+        wish = "\n".join(w for w in (fwish, ("Änderungswunsch für diese neue Version: " + rwish) if rwish else "") if w)
+        secs, _ = parse_wish(rwish) if rwish else (None, None)
+        if not secs and fwish:
+            secs, _ = parse_wish(fwish)
         try:
-            ids = pipeline.build_reels(r["folder_id"], name, get_analysis(r["folder_id"]), 1, note)
+            ids = pipeline.build_reels(r["folder_id"], name, get_analysis(r["folder_id"]), 1, note,
+                                       wish=wish, length=wish_length(secs))
             db.update_reel(r["id"], status="discarded")
             _deliver(r["folder_id"], ids, lambda i, n: "Neue Version: ")
         except Exception as e:  # noqa: BLE001

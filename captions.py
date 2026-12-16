@@ -38,7 +38,7 @@ Flammen, Anschnitt, Käse-Zug, Anrichten. Bei Events: Crowd, Licht, Bühne.
 in den Anfang zurückloopen.
 - Die Standbilder zeigen pro Ausschnitt Anfang, Mitte und Ende – nutze das, um echte Action zu erkennen.
 - Vermeide verwackelte, dunkle, unscharfe oder langweilige Bilder (Boden, Decke, Hosentasche, Handy-Display).
-- Ein Reel soll {min_s:.0f}–{max_s:.0f} Sekunden dauern, ideal 15–22 Sekunden (hohe Watchtime). \
+- Ein Reel soll {min_s:.0f}–{max_s:.0f} Sekunden dauern, ideal 15–22 Sekunden (hohe Watchtime), außer Eray wünscht eine bestimmte Länge. \
 Reihenfolge der IDs = Reihenfolge im Reel.
 - Mehrere Reels sollen sich klar unterscheiden (anderer Fokus/Winkel, möglichst andere IDs, anderer Hook).
 
@@ -97,13 +97,14 @@ def _img(path):
                                             "data": base64.standard_b64encode(f.read()).decode()}}
 
 
-def plan_reels(folder_name, candidates, n_reels, note=""):
+def plan_reels(folder_name, candidates, n_reels, note="", wish="", length=None):
     """Gibt eine Liste von Reel-Plänen zurück. Ohne API-Key: einfache Auswahl nach Punktzahl."""
     if not config.ANTHROPIC_API_KEY:
         log.warning("Kein ANTHROPIC_API_KEY – nutze einfache Auswahl ohne KI.")
         return fallback_plans(folder_name, candidates, n_reels)
 
     import anthropic
+    lo, hi = length or (config.REEL_MIN_SEC, config.REEL_MAX_SEC)
 
     content = [{"type": "text", "text":
                 f"Kunde/Ordner: {folder_name}\nAnzahl Reels: {n_reels}\n"
@@ -116,6 +117,11 @@ def plan_reels(folder_name, candidates, n_reels, note=""):
                         + (f", Sprache: \"{c['text'][:160]}\"" if c.get("text") else "")})
         content.append(_img(c["thumb"]))
     ask = f"Baue jetzt {n_reels} Reel(s)."
+    if wish:
+        ask += ("\n\nWUNSCH VON ERAY (Chef von Dreams Production) – hat VORRANG vor allen anderen Regeln, "
+                "setze ihn so genau wie möglich um (Art des Videos, Fokus, Stil, Texte, Länge):\n" + wish)
+    if length:
+        ask += f"\nZiel-Länge: {lo:.0f}–{hi:.0f} Sekunden (je Ausschnitt ca. 2 s)."
     if note:
         ask += f"\nWichtig für diese Version: {note}"
     content.append({"type": "text", "text": ask})
@@ -130,7 +136,7 @@ def plan_reels(folder_name, candidates, n_reels, note=""):
             thinking={"type": "adaptive"},
             output_config={"effort": "medium",
                            "format": {"type": "json_schema", "schema": SCHEMA}},
-            system=SYSTEM.format(min_s=config.REEL_MIN_SEC, max_s=config.REEL_MAX_SEC),
+            system=SYSTEM.format(min_s=lo, max_s=hi),
             messages=[{"role": "user", "content": content}],
         )
     except anthropic.APIError as e:

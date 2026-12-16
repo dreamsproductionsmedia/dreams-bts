@@ -391,8 +391,9 @@ def render_reel(segments, clips, hook, cta, out_path: Path, work: Path, story=No
     return out_path
 
 
-def segments_from_plan(plan, candidates):
+def segments_from_plan(plan, candidates, length=None):
     """Plan (Liste von Kandidaten-IDs) in echte Zeitbereiche übersetzen und auf 15–30 s bringen."""
+    lo, hi = length or (config.REEL_MIN_SEC, config.REEL_MAX_SEC)
     by_id = {c["id"]: c for c in candidates}
     segs = []
     for sid in plan.get("segment_ids", []):
@@ -401,9 +402,9 @@ def segments_from_plan(plan, candidates):
             segs.append(dict(c))
     # zu kurz -> beste unbenutzte Ausschnitte ergänzen
     total = sum(s["end"] - s["start"] for s in segs)
-    if total < config.REEL_MIN_SEC:
+    if total < lo:
         for c in sorted(candidates, key=lambda c: c.get("score", 0), reverse=True):
-            if total >= config.REEL_MIN_SEC:
+            if total >= lo:
                 break
             if any(s["id"] == c["id"] for s in segs):
                 continue
@@ -413,8 +414,8 @@ def segments_from_plan(plan, candidates):
     out, acc = [], 0.0
     for s in segs:
         d = s["end"] - s["start"]
-        if acc + d > config.REEL_MAX_SEC:
-            rest = config.REEL_MAX_SEC - acc
+        if acc + d > hi:
+            rest = hi - acc
             if rest >= 1.0:
                 s["end"] = round(s["start"] + rest, 2)
                 out.append(s)

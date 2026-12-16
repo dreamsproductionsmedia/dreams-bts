@@ -46,18 +46,18 @@ def load_analysis(folder_id):
     return json.loads(p.read_text()) if p.exists() else None
 
 
-def build_reels(folder_id, folder_name, analysis, n, note="", progress=lambda m: None):
+def build_reels(folder_id, folder_name, analysis, n, note="", progress=lambda m: None, wish="", length=None):
     """Erstellt n Reels und speichert sie in der DB. Gibt Liste der Reel-IDs zurück."""
     cands = analysis["candidates"]
     if not cands:
         raise RuntimeError("Keine brauchbaren Ausschnitte gefunden (Clips zu kurz/zu dunkel?).")
     progress("🧠 Claude wählt die besten Shots und schreibt die Caption …")
-    plans = captions.plan_reels(folder_name, cands, n, note)
+    plans = captions.plan_reels(folder_name, cands, n, note, wish, length)
     out_dir = work_dir(folder_id) / "reels"
     out_dir.mkdir(parents=True, exist_ok=True)
     ids = []
     for i, plan in enumerate(plans, 1):
-        segs = editor.segments_from_plan(plan, cands)
+        segs = editor.segments_from_plan(plan, cands, length)
         if not segs:
             continue
         progress(f"✂️ Schneide Reel {i}/{len(plans)} ({editor.duration_of(segs):.0f} s) …")
