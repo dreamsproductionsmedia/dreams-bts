@@ -131,7 +131,15 @@ def handle_updates():
     offset = int(db.kv_get("tg_offset", "0"))
     updates = tg("getUpdates", offset=offset, timeout=0,
                  allowed_updates=["message", "callback_query"]) or []
+    seen = set()
     for u in updates:
+        # Mehrfach-Klicks auf denselben Button im selben Durchlauf nur einmal ausführen
+        data = u.get("callback_query", {}).get("data")
+        if data and data in seen:
+            offset = u["update_id"] + 1
+            continue
+        if data:
+            seen.add(data)
         offset = u["update_id"] + 1
         try:
             if "callback_query" in u:
@@ -156,29 +164,34 @@ def handle_button(q):
     if kind == "f":
         folder = db.get_folder(ident)
         name = folder["name"] if folder else ident
-        if action == "wish":
-            if folder is not None and folder["status"] in ("processing", "review"):
-                return
-            if folder is None:
-                db.upsert_folder(ident, name, 0)
-            set_await("wish", ident)
-            send(f"✍️ {name}\n\n{WISH_HELP}")
+        status = folder["status"] if folder else None
+        if action in ("wish", "yes") and status in ("queued", "processing"):
+            send(f"⏳ {name} ist schon in Arbeit – die Reels kommen gleich. "
+                 f"Danach kannst du bei jedem Reel mit 🔁 Änderungen wünschen.")
             return
-        if action == "yes":
-            if folder is not None and folder["status"] in ("queued", "processing", "review"):
-                return  # schon in Arbeit – doppelte Klicks ignorieren
-            if folder is None:
-                db.upsert_folder(ident, name, 0)
+        if folder is None:
+            db.upsert_folder(ident, name, 0)
+        extra = " (zusätzlich zu den schon vorhandenen Reels)" if status in ("review", "done") else ""
+        if action == "wish":
+            set_await("wish", ident)
+            send(f"✍️ {name}{extra}\n\n{WISH_HELP}")
+        elif action == "yes":
+            db.kv_set(f"wish:{ident}", "")
             db.set_folder_status(ident, "queued")
-            send(f"👍 {name} kommt in die Warteschlange. {DELAY_HINT}")
+            send(f"👍 {name} kommt in die Warteschlange{extra}. {DELAY_HINT}")
         else:
-            db.set_folder_status(ident, "skipped")
+            db.set_folder_status(ident, "skipped" if status not in ("review",) else status)
             send(f"👌 {name} wird übersprungen.")
         return
 
     rid = int(ident)
     r = db.get_reel(rid)
     if r is None or r["status"] != "review":
+        st = {"posted": "schon gepostet", "discarded": "verworfen", "posting": "wird gerade gepostet",
+              "redo": "wird gerade neu geschnitten"}.get(r["status"] if r else "", "nicht mehr offen")
+        tip = (" Für eine neue Version: /ordner → beim Ordner auf „✍️ Mit Wunsch“."
+               if r and r["status"] in ("posted", "discarded") else "")
+        send(f"ℹ️ Dieses Reel ist {st}.{tip}")
         return
     if action == "post":
         db.update_reel(rid, status="posting")
