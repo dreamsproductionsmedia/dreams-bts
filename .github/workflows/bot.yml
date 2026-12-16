@@ -34,6 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: main          # immer den NEUESTEN Stand holen (nicht den vom Zeitpunkt des Anstupsens)
           fetch-depth: 1
 
       - uses: actions/setup-python@v6
@@ -95,7 +96,12 @@ jobs:
           git config user.email "bts-bot@users.noreply.github.com"
           git add state/state.db.enc
           git commit -q -m "Zustand aktualisiert"
+          # Läufe kommen nacheinander dran – unser Zustand ist also der neueste und gewinnt.
           for i in 1 2 3; do
-            git pull -q --rebase origin main && git push -q && break
+            git fetch -q origin main
+            git reset -q origin/main              # neuester Code bleibt, nur ...
+            git add state/state.db.enc            # ... unsere Zustandsdatei wird übernommen
+            git commit -q -m "Zustand aktualisiert" || true
+            git push -q origin HEAD:main && break
             sleep 5
           done

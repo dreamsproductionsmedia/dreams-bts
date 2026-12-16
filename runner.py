@@ -33,7 +33,19 @@ def tg(method, files=None, http_timeout=60, **params):
     for k, v in list(params.items()):
         if isinstance(v, (dict, list)):
             params[k] = json.dumps(v, ensure_ascii=False)
-    r = requests.post(f"{API}/{method}", data=params, files=files, timeout=http_timeout)
+    for attempt in range(4):
+        try:
+            if files:
+                for f in files.values():
+                    if hasattr(f, "seek"):
+                        f.seek(0)
+            r = requests.post(f"{API}/{method}", data=params, files=files, timeout=http_timeout)
+            break
+        except requests.exceptions.ConnectionError:
+            # Telegram bricht ab und zu die Verbindung ab – kurz warten, nochmal versuchen
+            if attempt == 3:
+                raise
+            time.sleep(3 * (attempt + 1))
     data = r.json()
     if not data.get("ok"):
         log.warning("Telegram %s: %s", method, data.get("description"))
