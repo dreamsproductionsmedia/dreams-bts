@@ -24,7 +24,8 @@ jobs:
       IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
       IG_USER_ID: ${{ secrets.IG_USER_ID }}
       GOOGLE_SA: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
-      STATE_KEY: ${{ secrets.TELEGRAM_TOKEN }}-${{ secrets.ANTHROPIC_API_KEY }}
+      STATE_KEY: ${{ secrets.TELEGRAM_TOKEN }}
+      LEGACY_STATE_KEY: ${{ secrets.TELEGRAM_TOKEN }}-${{ secrets.ANTHROPIC_API_KEY }}
       GOOGLE_SERVICE_ACCOUNT_FILE: /tmp/sa.json
       DB_FILE: state.db
       WORK_DIR: /tmp/work
@@ -43,8 +44,15 @@ jobs:
 
       - name: Zustand laden
         run: |
+          ok() { python -c "import sqlite3,sys; sqlite3.connect(sys.argv[1]).execute('select count(*) from sqlite_master')" state.db 2>/dev/null; }
           if [ -f state/state.db.enc ]; then
-            openssl enc -d -aes-256-cbc -pbkdf2 -in state/state.db.enc -out state.db -pass env:STATE_KEY
+            if openssl enc -d -aes-256-cbc -pbkdf2 -in state/state.db.enc -out state.db -pass env:STATE_KEY 2>/dev/null && ok; then
+              echo "Zustand geladen."
+            elif openssl enc -d -aes-256-cbc -pbkdf2 -in state/state.db.enc -out state.db -pass env:LEGACY_STATE_KEY 2>/dev/null && ok; then
+              echo "Zustand (alter Schlüssel) geladen – wird neu gespeichert."; touch /tmp/force_save
+            else
+              echo "Zustand nicht lesbar – starte frisch."; rm -f state.db
+            fi
           fi
           printf '%s' "$GOOGLE_SA" > /tmp/sa.json
           [ -f state.db ] && python state_hash.py state.db > /tmp/hash_before || echo none > /tmp/hash_before
@@ -78,7 +86,7 @@ jobs:
         run: |
           [ -f state.db ] || exit 0
           python state_hash.py state.db > /tmp/hash_after
-          if cmp -s /tmp/hash_before /tmp/hash_after && [ -f state/state.db.enc ]; then
+          if cmp -s /tmp/hash_before /tmp/hash_after && [ -f state/state.db.enc ] && [ ! -f /tmp/force_save ]; then
             echo "Keine Änderung."; exit 0
           fi
           mkdir -p state

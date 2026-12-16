@@ -132,6 +132,9 @@ def handle_updates():
     updates = tg("getUpdates", offset=offset, timeout=0,
                  allowed_updates=["message", "callback_query"]) or []
     seen = set()
+    kinds = [("Klick " + u["callback_query"].get("data", "").split(":")[1]) if "callback_query" in u
+             else "Nachricht" for u in updates]
+    print(f"Telegram: {len(updates)} neue Ereignisse {kinds}" if updates else "Telegram: nichts Neues")
     for u in updates:
         # Mehrfach-Klicks auf denselben Button im selben Durchlauf nur einmal ausführen
         data = u.get("callback_query", {}).get("data")

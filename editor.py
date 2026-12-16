@@ -111,7 +111,14 @@ def transcribe(wav):
         from faster_whisper import WhisperModel
         if _whisper is None:
             _whisper = WhisperModel(config.WHISPER_MODEL, device="cpu", compute_type="int8")
-        segments, _ = _whisper.transcribe(str(wav), language="de", word_timestamps=True,
+        # WAV selbst einlesen (16 kHz mono) – umgeht den PyAV-Decoder von faster-whisper,
+        # der mit neueren PyAV-Versionen abstürzt ("metadata_errors").
+        import wave
+        with wave.open(str(wav), "rb") as wf:
+            audio = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
+        if audio.size < 16000:
+            return []
+        segments, _ = _whisper.transcribe(audio, language="de", word_timestamps=True,
                                           vad_filter=True, beam_size=1)
         words = []
         for seg in segments:

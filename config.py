@@ -16,7 +16,7 @@ def _get(name, default=None, cast=str):
 
 
 # --- Telegram ---
-TELEGRAM_TOKEN = _get("TELEGRAM_TOKEN")
+TELEGRAM_TOKEN = "".join((_get("TELEGRAM_TOKEN") or "").split()) or None
 TELEGRAM_CHAT_ID = _get("TELEGRAM_CHAT_ID", cast=int)
 
 # --- Google Drive ---
@@ -26,7 +26,7 @@ DRIVE_FOLDER_NAME = _get("DRIVE_FOLDER_NAME", "BTS")  # Fallback: Suche nach Nam
 CHECK_INTERVAL_MIN = _get("CHECK_INTERVAL_MIN", 10, int)
 
 # --- Claude ---
-ANTHROPIC_API_KEY = _get("ANTHROPIC_API_KEY")
+ANTHROPIC_API_KEY = "".join((_get("ANTHROPIC_API_KEY") or "").split()) or None  # Leerzeichen/Umbrüche raus
 CLAUDE_MODEL = _get("CLAUDE_MODEL", "claude-opus-5-5")
 
 # --- Schnitt ---
