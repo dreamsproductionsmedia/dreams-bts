@@ -206,5 +206,22 @@ def post_everywhere(video_path, caption):
             results[name] = "✅ " + fn(video_path, caption)
         except Exception as e:  # noqa: BLE001
             log.exception("%s fehlgeschlagen", name)
-            results[name] = f"❌ {e}"
+            results[name] = "❌ " + _redact(str(e))
     return results
+
+
+def _redact(text):
+    """Zugangsschlüssel nie in Telegram anzeigen."""
+    import re
+    text = re.sub(r"\b(EAA|IG|act\.)[A-Za-z0-9_\-\u00ad]{20,}", "[Schlüssel ausgeblendet]", text)
+    try:
+        toks = (_ig_token(), db.kv_get("tt_access_token"))
+    except Exception:  # noqa: BLE001
+        toks = (config.IG_ACCESS_TOKEN,)
+    for tok in toks:
+        if tok:
+            text = text.replace(tok, "[Schlüssel ausgeblendet]")
+    if "Malformed access token" in text or '"code":190' in text:
+        text += ("\n\n👉 Der Instagram-Schlüssel (IG_ACCESS_TOKEN) ist ungültig oder abgelaufen. "
+                 "Bitte neu erstellen und in GitHub unter Settings → Secrets ersetzen.")
+    return text

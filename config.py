@@ -42,8 +42,10 @@ ACCENT_COLOR = _get("ACCENT_COLOR", "BF6FED")            # Hex ohne #, für Hook
 WATERMARK_TEXT = _get("WATERMARK_TEXT", "@dreamsprod1")  # nur genutzt, wenn kein Logo da ist
 
 # --- Instagram (Instagram API mit Instagram-Login) ---
-IG_ACCESS_TOKEN = _get("IG_ACCESS_TOKEN")
-IG_USER_ID = _get("IG_USER_ID")
+# Meta-/Instagram-Tokens bestehen nur aus Buchstaben und Zahlen – beim Kopieren (iPad) rutschen oft
+# unsichtbare Zeichen mit rein (Leerzeichen, Zeilenumbruch, verstecktes Trennzeichen). Die werden entfernt.
+IG_ACCESS_TOKEN = "".join(ch for ch in (_get("IG_ACCESS_TOKEN") or "") if ch.isascii() and ch.isalnum()) or None
+IG_USER_ID = "".join(ch for ch in (_get("IG_USER_ID") or "") if ch.isdigit()) or None
 IG_API_VERSION = _get("IG_API_VERSION", "v23.0")
 
 # --- TikTok (Content Posting API) ---
