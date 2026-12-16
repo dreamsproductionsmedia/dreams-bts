@@ -36,6 +36,12 @@ hinter die Kulissen). Bei Sport z. B.: Einlaufen, Schläge, Treffer, Ecke, Jubel
 Flammen, Anschnitt, Käse-Zug, Anrichten. Bei Events: Crowd, Licht, Bühne.
 - Baue Spannung auf und setze das zweitstärkste Highlight ans Ende (Payoff). Das Ende sollte gut \
 in den Anfang zurückloopen.
+- GESPROCHENES IST WICHTIG: Der Zuschauer soll hören, was am Set passiert, und erkennen, dass das \
+Dreams Production bei der Arbeit ist (Kommentare, Ansagen, Gespräche mit dem Kunden, Reaktionen, Lacher). \
+Nimm die stärksten Ausschnitte mit Sprache (markiert mit 🗣 = ganzer Satz) mit rein – bei vorhandener \
+Sprache sollte ca. 40–60 % des Reels aus solchen Sätzen bestehen. Die schnellen 2-Sekunden-Action-Shots \
+kommen dazwischen. Sprachausschnitte dürfen länger als 2 s sein, damit der Satz vollständig ist. \
+Nimm nur Sätze, die verständlich und interessant sind (kein Gemurmel, nichts Peinliches oder Privates).
 - Die Standbilder zeigen pro Ausschnitt Anfang, Mitte und Ende – nutze das, um echte Action zu erkennen.
 - Vermeide verwackelte, dunkle, unscharfe oder langweilige Bilder (Boden, Decke, Hosentasche, Handy-Display).
 - Ein Reel soll {min_s:.0f}–{max_s:.0f} Sekunden dauern, ideal 15–22 Sekunden (hohe Watchtime), außer Eray wünscht eine bestimmte Länge. \
@@ -47,7 +53,9 @@ Regeln für Texte (alles auf Deutsch, locker, ohne Cringe, max. 2 Emojis pro Tex
 oder provozieren, sodass man weiterschauen MUSS. Konkret statt allgemein. Formate, die gut laufen: \
 "POV: …", "Das sieht keiner vom Fight", "So entsteht ein Fight-Video", "Niemand zeigt dir das", \
 "Wir standen direkt am Ring". Keine Floskeln wie "Behind the Scenes" allein. Keine Hashtags, keine Emojis.
-- story_lines: Das Reel wird als kleine Geschichte erzählt – wie ein Storytelling-Reel eines Creators, \
+- story_lines: Laufen nur in den Momenten, in denen niemand redet (dort zeigt das Video automatisch \
+die echten Untertitel des Gesagten). Sie sollen die Geschichte rund um das Gesagte erzählen. \
+Das Reel wird als kleine Geschichte erzählt – wie ein Storytelling-Reel eines Creators, \
 der zeigt, wie er für einen Kunden arbeitet. Schreibe 5–9 kurze Zeilen (je 3–7 Wörter), die nacheinander \
 als Untertitel über dem Video laufen, eine Zeile ca. alle 2–3 Sekunden, passend zu dem, was gerade zu sehen ist. \
 Ich-/Wir-Perspektive von Dreams Production, natürlich gesprochen, wie jemand erzählt. Beispiel-Stil: \
@@ -112,9 +120,10 @@ def plan_reels(folder_name, candidates, n_reels, note="", wish="", length=None):
                 f"automatische Bewertung 0–1 für Schärfe/Bewegung/Lautstärke, erkannte Sprache):"}]
     for c in candidates:
         content.append({"type": "text", "text":
-                        f"{c['id']}: Clip {c['clip']}, {c['start']:.1f}–{c['end']:.1f}s, "
+                        f"{c['id']}{' 🗣' if c.get('speech') else ''}: Clip {c['clip']}, "
+                        f"{c['start']:.1f}–{c['end']:.1f}s ({c['end'] - c['start']:.1f} s), "
                         f"Bewertung {c.get('score', 0):.2f}"
-                        + (f", Sprache: \"{c['text'][:160]}\"" if c.get("text") else "")})
+                        + (f", Gesagt: \"{c['text'][:220]}\"" if c.get("text") else "")})
         content.append(_img(c["thumb"]))
     ask = f"Baue jetzt {n_reels} Reel(s)."
     if wish:

@@ -93,8 +93,7 @@ def reel_buttons(rid):
     return [[{"text": "✅ Posten", "callback_data": f"r:post:{rid}"},
              {"text": "❌ Verwerfen", "callback_data": f"r:drop:{rid}"}],
             [{"text": "🔁 Neu schneiden", "callback_data": f"r:redo:{rid}"},
-             {"text": "💬 Neu mit Wunsch", "callback_data": f"r:rwish:{rid}"}],
-            [{"text": "✏️ Caption ändern", "callback_data": f"r:cap:{rid}"}]]
+             {"text": "✏️ Caption ändern", "callback_data": f"r:cap:{rid}"}]]
 
 
 def send_reel_preview(rid, prefix=""):
@@ -188,13 +187,16 @@ def handle_button(q):
         db.update_reel(rid, status="discarded")
         send("🗑️ Verworfen.")
         finish_folder_if_done(r["folder_id"])
-    elif action == "redo":
+    elif action in ("redo", "rwish"):
+        set_await("rwish", rid)
+        send("🔁 Was soll an der neuen Version anders sein? Schreib es mir in einer Nachricht.\n\n"
+             "Beispiel: „Kürzer, 15 Sekunden, mehr Gerede drin, Jubel an den Anfang, Hook lustiger“\n\n"
+             "Oder einfach überraschen lassen:",
+             [[{"text": "🎲 Einfach neu, ohne Wunsch", "callback_data": f"r:rnow:{rid}"}]])
+    elif action == "rnow":
+        set_await("", "")
         db.update_reel(rid, status="redo")
         send(f"🔁 Ich schneide eine neue Version. {DELAY_HINT}")
-    elif action == "rwish":
-        set_await("rwish", rid)
-        send("💬 Was soll an der neuen Version anders sein? Schreib es mir in einer Nachricht.\n\n"
-             "Beispiel: „Kürzer, 15 Sekunden, mehr Jubel am Anfang, Hook lustiger“")
     elif action == "cap":
         set_await("", "")
         db.kv_set("edit_caption", str(rid))

@@ -167,6 +167,17 @@ def analyze_clip(ci, src: Path, work: Path):
         words = transcribe(wav)
     scenes = detect_scenes(proxy, dur)
 
+    def window(ws, we, speech=False):
+        fs, fe = int(ws * PROXY_FPS), max(int(ws * PROXY_FPS) + 1, int(we * PROXY_FPS))
+        m = float(np.mean(motion[fs:fe])) if fs < len(motion) else 0.0
+        sh = float(np.median(sharp[fs:fe])) if fs < len(sharp) else 0.0
+        seg_rms = rms[int(ws * 10):max(int(ws * 10) + 1, int(we * 10))] if rms.size > 1 else np.zeros(1)
+        # Spitzen zählen (Jubel, Schlag, Lachen) – nicht nur Durchschnitt
+        a = float(0.5 * np.mean(seg_rms) + 0.5 * np.max(seg_rms)) if seg_rms.size else 0.0
+        wtext = " ".join(w["word"] for w in words if ws <= (w["start"] + w["end"]) / 2 <= we)
+        return {"clip": ci, "src": str(src), "start": round(ws, 2), "end": round(we, 2),
+                "motion": m, "sharp": sh, "loud": a, "text": wtext, "speech": speech}
+
     windows = []
     for s, e in scenes:
         s, e = max(s, EDGE_SKIP), min(e, dur - EDGE_SKIP)
@@ -175,16 +186,18 @@ def analyze_clip(ci, src: Path, work: Path):
         n = max(1, round((e - s) / WIN_SEC))
         step = (e - s) / n
         for k in range(n):
-            ws, we = s + k * step, s + (k + 1) * step
-            fs, fe = int(ws * PROXY_FPS), max(int(ws * PROXY_FPS) + 1, int(we * PROXY_FPS))
-            m = float(np.mean(motion[fs:fe])) if fs < len(motion) else 0.0
-            sh = float(np.median(sharp[fs:fe])) if fs < len(sharp) else 0.0
-            seg_rms = rms[int(ws * 10):max(int(ws * 10) + 1, int(we * 10))] if rms.size > 1 else np.zeros(1)
-            # Spitzen zählen (Jubel, Schlag, Lachen) – nicht nur Durchschnitt
-            a = float(0.5 * np.mean(seg_rms) + 0.5 * np.max(seg_rms)) if seg_rms.size else 0.0
-            wtext = " ".join(w["word"] for w in words if ws <= (w["start"] + w["end"]) / 2 <= we)
-            windows.append({"clip": ci, "src": str(src), "start": round(ws, 2), "end": round(we, 2),
-                            "motion": m, "sharp": sh, "loud": a, "text": wtext})
+            windows.append(window(s + k * step, s + (k + 1) * step))
+
+    # Ganze Sätze als eigene Ausschnitte, damit Gesprochenes nicht mitten im Satz abgeschnitten wird
+    phrase = []
+    for w in words + [None]:
+        if phrase and (w is None or w["start"] - phrase[-1]["end"] > 0.8 or w["end"] - phrase[0]["start"] > 8):
+            ps, pe = max(EDGE_SKIP, phrase[0]["start"] - 0.15), min(dur - EDGE_SKIP, phrase[-1]["end"] + 0.3)
+            if len(phrase) >= 3 and pe - ps >= 1.2:
+                windows.append(window(ps, pe, speech=True))
+            phrase = []
+        if w is not None:
+            phrase.append(w)
     return {"index": ci, "src": str(src), "info": info, "words": words, "windows": windows}
 
 
@@ -199,7 +212,7 @@ def score_windows(clips):
     ld = _norm([w["loud"] for w in allw])
     for w, m, s, l in zip(allw, mot, sh, ld):
         speech = 1.0 if len(w["text"].split()) >= 3 else 0.0
-        w["score"] = round(float(0.3 * s + 0.3 * m + 0.25 * l + 0.15 * speech), 3)
+        w["score"] = round(float(0.25 * s + 0.25 * m + 0.2 * l + 0.3 * speech), 3)
     return allw
 
 
@@ -209,7 +222,13 @@ def pick_candidates(clips, work: Path):
     n_clips = max(1, len({w["clip"] for w in allw}))
     cap = max(MAX_PER_CLIP, MAX_CANDIDATES // n_clips + 2)
     per_clip, chosen = {}, []
+    # bis zu 15 Plätze für ganze Sätze reservieren, damit Gesprochenes sicher dabei ist
+    chosen = [w for w in allw if w.get("speech")][:15]
     for w in allw:
+        if w.get("speech"):
+            continue
+        if len(chosen) >= MAX_CANDIDATES:
+            break
         if per_clip.get(w["clip"], 0) >= cap:
             continue
         per_clip[w["clip"]] = per_clip.get(w["clip"], 0) + 1
@@ -282,9 +301,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     hook_end = min(3.2, total)
     cta_start = max(hook_end, total - 3.0) if cta else total
     story = [t for t in (story or []) if t and t.strip()]
-    for seg in segments if not story else []:
+    speech_ranges = []
+    for seg in segments:
         ws = [w for w in words_by_clip.get(seg["clip"], [])
               if seg["start"] <= (w["start"] + w["end"]) / 2 <= seg["end"]]
+        if len(ws) >= 2:
+            speech_ranges.append((offset + max(0.0, ws[0]["start"] - seg["start"]) - 0.2,
+                                  offset + min(seg["end"], ws[-1]["end"]) - seg["start"] + 0.3))
         group = []
         for w in ws + [None]:
             flush = w is None or len(group) >= 3 or (group and w["start"] - group[-1]["end"] > 0.6)
@@ -292,34 +315,39 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 gs = offset + group[0]["start"] - seg["start"]
                 ge = offset + min(group[-1]["end"], seg["end"]) - seg["start"]
                 ge = max(ge, gs + 0.4)
-                if gs >= cta_start:
-                    group = []
-                else:
+                if gs < cta_start:
                     text = _ass_text(" ".join(g["word"] for g in group))
                     ev.append(f"Dialogue: 0,{_ass_time(gs)},{_ass_time(min(ge, cta_start))},Sub,,0,0,0,,{text}")
-                    group = []
+                group = []
             if w is not None:
                 group.append(w)
         offset += seg["end"] - seg["start"]
+
     if story:
-        # Erzähl-Texte wie im Storytelling-Reel: nacheinander, je an Schnittkanten ausgerichtet
-        bounds, acc = [0.0], 0.0
-        for seg in segments:
-            acc += seg["end"] - seg["start"]
-            bounds.append(min(acc, total))
-        usable = [b for b in bounds if b <= cta_start + 0.05]
-        story = story[:max(1, int(cta_start // 1.6))]
-        n = len(story)
-        for i, line in enumerate(story):
-            a = cta_start * i / n
-            b = cta_start * (i + 1) / n
-            # auf nächste Schnittkante einrasten, wenn nah dran
-            a = min(usable, key=lambda x: abs(x - a)) if i and min(abs(x - a) for x in usable) < 0.7 else a
-            b = min(usable, key=lambda x: abs(x - b)) if i < n - 1 and min(abs(x - b) for x in usable) < 0.7 else b
-            if b - a < 0.8:
-                continue
-            ev.append(f"Dialogue: 0,{_ass_time(a)},{_ass_time(b)},Story,,0,0,0,,"
-                      f"{{\\fad(80,80)}}{_ass_text(line)}")
+        # Erzähl-Texte nur dort, wo gerade niemand redet (sonst laufen die echten Untertitel)
+        free, cur = [], 0.0
+        for rs, re_ in sorted(speech_ranges):
+            if rs - cur >= 1.0:
+                free.append((cur, min(rs, cta_start)))
+            cur = max(cur, re_)
+        if cta_start - cur >= 1.0:
+            free.append((cur, cta_start))
+        free = [(x, y) for x, y in free if y - x >= 1.0]
+        total_free = sum(y - x for x, y in free)
+        story = story[:max(0, int(total_free // 1.6))]
+        if story:
+            per = total_free / len(story)
+            lines = iter(story)
+            for x, y in free:
+                t = x
+                while y - t >= 1.0:
+                    line = next(lines, None)
+                    if line is None:
+                        break
+                    e = min(y, t + per)
+                    ev.append(f"Dialogue: 0,{_ass_time(t)},{_ass_time(e)},Story,,0,0,0,,"
+                              f"{{\\fad(80,80)}}{_ass_text(line)}")
+                    t = e
     if hook:
         # "Stempel"-Look: leicht schräg, ploppt rein
         ev.append(f"Dialogue: 1,{_ass_time(0)},{_ass_time(hook_end)},Hook,,0,0,0,,"
@@ -391,6 +419,14 @@ def render_reel(segments, clips, hook, cta, out_path: Path, work: Path, story=No
     return out_path
 
 
+def _overlap(a, b):
+    """True, wenn zwei Ausschnitte aus demselben Clip sich zu mehr als 40 % überschneiden."""
+    if a["clip"] != b["clip"]:
+        return False
+    inter = min(a["end"], b["end"]) - max(a["start"], b["start"])
+    return inter > 0.4 * min(a["end"] - a["start"], b["end"] - b["start"])
+
+
 def segments_from_plan(plan, candidates, length=None):
     """Plan (Liste von Kandidaten-IDs) in echte Zeitbereiche übersetzen und auf 15–30 s bringen."""
     lo, hi = length or (config.REEL_MIN_SEC, config.REEL_MAX_SEC)
@@ -398,7 +434,7 @@ def segments_from_plan(plan, candidates, length=None):
     segs = []
     for sid in plan.get("segment_ids", []):
         c = by_id.get(sid)
-        if c and not any(s["id"] == sid for s in segs):
+        if c and not any(s["id"] == sid or _overlap(s, c) for s in segs):
             segs.append(dict(c))
     # zu kurz -> beste unbenutzte Ausschnitte ergänzen
     total = sum(s["end"] - s["start"] for s in segs)
@@ -406,7 +442,7 @@ def segments_from_plan(plan, candidates, length=None):
         for c in sorted(candidates, key=lambda c: c.get("score", 0), reverse=True):
             if total >= lo:
                 break
-            if any(s["id"] == c["id"] for s in segs):
+            if any(s["id"] == c["id"] or _overlap(s, c) for s in segs):
                 continue
             segs.append(dict(c))
             total += c["end"] - c["start"]
